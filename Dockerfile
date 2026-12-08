@@ -1,7 +1,7 @@
 FROM golang:alpine@sha256:f92b6ef800e499660581efdabdf25d9d817a9d124eaf900924f0504e7e27e12d AS build
 RUN apk --no-cache add ca-certificates
 
-FROM alpine:latest@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:latest@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 # alpine:latest is only rebuilt on alpine point releases, so it can ship packages
 # with CVEs that are already patched in the apk repos - pull those fixes in here
 RUN apk --no-cache upgrade
