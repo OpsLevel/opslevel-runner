@@ -54,6 +54,11 @@ type K8SPodConfig struct {
 	// is projected into the job pod. Nil leaves the namespace default in place.
 	AutomountServiceAccountToken *bool `yaml:"automountServiceAccountToken"`
 
+	// WaitForNetworkPolicy holds back the job's commands until the pod's
+	// NetworkPolicy is enforced, and fails the job if that does not happen. The
+	// policy must deny the Kubernetes API, which is the address it probes.
+	WaitForNetworkPolicy bool `yaml:"waitForNetworkPolicy"`
+
 	// Labels are merged onto the labels the runner sets on each job pod. Runner
 	// labels win on conflict since the runner selects pods by them.
 	Labels map[string]string `yaml:"labels"`
@@ -90,6 +95,7 @@ func ReadPodConfig(path string) (*K8SPodConfig, error) {
 			RuntimeClassName:              viper.GetString("job-pod-runtime-class-name"),
 			ActiveDeadlineSeconds:         viper.GetInt64("job-pod-active-deadline"),
 			AutomountServiceAccountToken:  automountServiceAccountToken,
+			WaitForNetworkPolicy:          viper.GetBool("job-pod-wait-for-network-policy"),
 		},
 	}
 	// Early out with viper defaults if config file doesn't exist

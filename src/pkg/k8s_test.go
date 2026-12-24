@@ -2,13 +2,21 @@ package pkg
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/opslevel/opslevel-go/v2026"
 	"github.com/rocktavious/autopilot/v2023"
 	"github.com/rs/zerolog"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 )
 
 func TestCreateLabelSelector(t *testing.T) {
@@ -445,4 +453,84 @@ func TestGetPodObject_AgentModeSecurityContextMerge(t *testing.T) {
 			autopilot.Equals(t, tc.config, runner.podConfig.SecurityContext)
 		})
 	}
+}
+
+func TestGetPodObject_WaitForNetworkPolicy(t *testing.T) {
+	cases := map[string]struct {
+		wait     bool
+		expected []string
+	}{
+		"off": {wait: false, expected: []string{ContainerNameHelper, ContainerNameInit}},
+		"on":  {wait: true, expected: []string{ContainerNameHelper, ContainerNameNetworkPolicy, ContainerNameInit}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			runner := &JobRunner{
+				logger:    zerolog.Nop(),
+				podConfig: &K8SPodConfig{Namespace: "test", WaitForNetworkPolicy: tc.wait},
+			}
+			job := opslevel.RunnerJob{Image: "alpine:latest", InitCommands: []string{"prepare"}}
+
+			// Act
+			pod := runner.getPodObject("test-pod", map[string]string{}, job)
+
+			// Assert
+			names := []string{}
+			for _, container := range pod.Spec.InitContainers {
+				names = append(names, container.Name)
+			}
+			autopilot.Equals(t, tc.expected, names)
+		})
+	}
+}
+
+func TestPodNotReadyMessage(t *testing.T) {
+	cases := map[string]struct {
+		err      error
+		expected string
+	}{
+		"timed out": {
+			err:      context.DeadlineExceeded,
+			expected: "pod was not ready in 13m20s REASON: context deadline exceeded",
+		},
+		"init container failed": {
+			err:      fmt.Errorf("polling: %w", &InitContainerFailedError{Name: ContainerNameNetworkPolicy, ExitCode: 1}),
+			expected: `pod failed before the job started REASON: init container "network-policy" exited with code 1`,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			autopilot.Equals(t, tc.expected, podNotReadyMessage(800*time.Second, tc.err))
+		})
+	}
+}
+
+func TestIsPodInDesiredState_FailedInitContainer(t *testing.T) {
+	// Arrange
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "job", Namespace: "test"},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodFailed,
+			InitContainerStatuses: []corev1.ContainerStatus{
+				{Name: ContainerNameHelper, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{}}},
+				{Name: ContainerNameNetworkPolicy, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}}},
+			},
+		},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(pod)
+	}))
+	defer server.Close()
+	clientset, err := kubernetes.NewForConfig(&rest.Config{Host: server.URL})
+	autopilot.Ok(t, err)
+	runner := &JobRunner{logger: zerolog.Nop(), clientset: clientset}
+
+	// Act
+	ready, err := runner.isPodInDesiredState(pod)(context.Background())
+
+	// Assert
+	autopilot.Equals(t, false, ready)
+	autopilot.Equals(t, `init container "network-policy" exited with code 1`, err.Error())
 }

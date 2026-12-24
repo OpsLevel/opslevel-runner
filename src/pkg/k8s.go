@@ -2,6 +2,7 @@ package pkg
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -31,8 +32,11 @@ import (
 
 const (
 	ContainerNameHelper = "helper"
-	ContainerNameInit   = "init"
-	ContainerNameJob    = "job"
+	// ContainerNameNetworkPolicy is the init container that waits for the pod's
+	// NetworkPolicy to be enforced.
+	ContainerNameNetworkPolicy = "network-policy"
+	ContainerNameInit          = "init"
+	ContainerNameJob           = "job"
 )
 
 var (
@@ -236,6 +240,18 @@ func (s *JobRunner) getPodObject(identifier string, labels map[string]string, jo
 				},
 			},
 		},
+	}
+
+	// Must stay ahead of every container that runs the job's own commands.
+	if s.podConfig.WaitForNetworkPolicy {
+		initContainers = append(initContainers, corev1.Container{
+			Name:            ContainerNameNetworkPolicy,
+			Image:           s.podConfig.helperImage(),
+			ImagePullPolicy: s.podConfig.PullPolicy,
+			Resources:       s.podConfig.Resources,
+			SecurityContext: containerSecurityContext.DeepCopy(),
+			Command:         []string{"/opslevel-runner", WaitForNetworkPolicyCommand},
+		})
 	}
 
 	if len(job.InitCommands) > 0 {
@@ -456,7 +472,7 @@ func (s *JobRunner) Run(ctx context.Context, job opslevel.RunnerJob, stdout, std
 	if waitErr != nil {
 		// TODO: get pod status or status message?
 		return JobOutcome{
-			Message: fmt.Sprintf("pod was not ready in %v REASON: %s", timeout, waitErr),
+			Message: podNotReadyMessage(timeout, waitErr),
 			Outcome: opslevel.RunnerJobOutcomeEnumPodTimeout,
 		}
 	}
@@ -565,10 +581,36 @@ func (s *JobRunner) isPodInDesiredState(podConfig *corev1.Pod) wait.ConditionWit
 		case corev1.PodRunning:
 			return true, nil
 		case corev1.PodFailed, corev1.PodSucceeded:
+			for _, status := range pod.Status.InitContainerStatuses {
+				if terminated := status.State.Terminated; terminated != nil && terminated.ExitCode != 0 {
+					return false, &InitContainerFailedError{Name: status.Name, ExitCode: terminated.ExitCode}
+				}
+			}
 			return false, fmt.Errorf("pod ran to completion")
 		}
 		return false, nil
 	}
+}
+
+// InitContainerFailedError means the job pod stopped before the job could start,
+// because one of its init containers exited with an error.
+type InitContainerFailedError struct {
+	Name     string
+	ExitCode int32
+}
+
+func (e *InitContainerFailedError) Error() string {
+	return fmt.Sprintf("init container %q exited with code %d", e.Name, e.ExitCode)
+}
+
+// podNotReadyMessage keeps the pod_timeout outcome either way, so callers retry
+// it as before, but only blames the wait when the wait is what ran out.
+func podNotReadyMessage(timeout time.Duration, err error) string {
+	var initErr *InitContainerFailedError
+	if errors.As(err, &initErr) {
+		return fmt.Sprintf("pod failed before the job started REASON: %s", initErr)
+	}
+	return fmt.Sprintf("pod was not ready in %v REASON: %s", timeout, err)
 }
 
 func (s *JobRunner) WaitForPod(ctx context.Context, podConfig *corev1.Pod, timeout time.Duration) error {
