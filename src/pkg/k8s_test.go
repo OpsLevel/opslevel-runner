@@ -446,3 +446,33 @@ func TestGetPodObject_AgentModeSecurityContextMerge(t *testing.T) {
 		})
 	}
 }
+
+func TestGetPodObject_WaitForNetworkPolicy(t *testing.T) {
+	cases := map[string]struct {
+		wait     bool
+		expected []string
+	}{
+		"off": {wait: false, expected: []string{ContainerNameHelper, ContainerNameInit}},
+		"on":  {wait: true, expected: []string{ContainerNameHelper, ContainerNameNetworkPolicy, ContainerNameInit}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			runner := &JobRunner{
+				logger:    zerolog.Nop(),
+				podConfig: &K8SPodConfig{Namespace: "test", WaitForNetworkPolicy: tc.wait},
+			}
+			job := opslevel.RunnerJob{Image: "alpine:latest", InitCommands: []string{"prepare"}}
+
+			// Act
+			pod := runner.getPodObject("test-pod", map[string]string{}, job)
+
+			// Assert
+			names := []string{}
+			for _, container := range pod.Spec.InitContainers {
+				names = append(names, container.Name)
+			}
+			autopilot.Equals(t, tc.expected, names)
+		})
+	}
+}

@@ -58,6 +58,7 @@ func init() {
 	rootCmd.PersistentFlags().String("job-pod-runtime-class-name", "", "The RuntimeClass to run job pods under, ie 'kata-qemu' for VM isolation. Empty runs under the cluster default runtime with no VM boundary.")
 	rootCmd.PersistentFlags().Int64("job-pod-active-deadline", 0, "The hard deadline in seconds after which the job pod is terminated by kubernetes. 0 leaves it unset.")
 	rootCmd.PersistentFlags().String("job-pod-automount-service-account-token", "", "Whether to project a kubernetes API token into job pods (options [\"true\", \"false\"]). Empty leaves the namespace default in place.")
+	rootCmd.PersistentFlags().Bool("job-pod-wait-for-network-policy", false, "Wait until the job pod's NetworkPolicy is enforced before running the job, and fail the job if it never is. Requires a NetworkPolicy that denies job pods access to the kubernetes API.")
 	rootCmd.PersistentFlags().String("queue", "", "The queue this runner should process jobs from. Empty means the default queue.")
 
 	rootCmd.PersistentFlags().Int("k8s-api-qps", 50, "The maximum sustained queries per second to the Kubernetes API server.")
@@ -89,6 +90,7 @@ func init() {
 	viper.BindEnv("job-pod-runtime-class-name", "OPSLEVEL_JOB_POD_RUNTIME_CLASS_NAME")
 	viper.BindEnv("job-pod-active-deadline", "OPSLEVEL_JOB_POD_ACTIVE_DEADLINE")
 	viper.BindEnv("job-pod-automount-service-account-token", "OPSLEVEL_JOB_POD_AUTOMOUNT_SERVICE_ACCOUNT_TOKEN")
+	viper.BindEnv("job-pod-wait-for-network-policy", "OPSLEVEL_JOB_POD_WAIT_FOR_NETWORK_POLICY")
 	viper.BindEnv("queue", "OPSLEVEL_QUEUE")
 
 	viper.BindEnv("k8s-api-qps", "OPSLEVEL_K8S_API_QPS")
@@ -104,6 +106,10 @@ func init() {
 }
 
 func initConfig() {
+	// Runs in job pods, which have no runner config or kubernetes credentials.
+	if cmd, _, err := rootCmd.Find(os.Args[1:]); err == nil && cmd == waitForNetworkPolicyCmd {
+		return
+	}
 	err := readConfig()
 	cobra.CheckErr(err)
 	setupLogging()

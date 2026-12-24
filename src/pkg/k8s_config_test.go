@@ -70,10 +70,11 @@ func fullyPopulatedPodConfig() *K8SPodConfig {
 	runAsUser := int64(1234)
 	allowPrivilegeEscalation := false
 	return &K8SPodConfig{
-		Namespace:  "test-namespace",
-		Lifetime:   4242,
-		Shell:      "/bin/bash",
-		WorkingDir: "/test-workdir",
+		WaitForNetworkPolicy: true,
+		Namespace:            "test-namespace",
+		Lifetime:             4242,
+		Shell:                "/bin/bash",
+		WorkingDir:           "/test-workdir",
 		Annotations: map[string]string{
 			"test.opslevel.com/annotation": "yes",
 		},
@@ -171,6 +172,11 @@ func TestK8SPodConfig_AllFieldsWired(t *testing.T) {
 					autopilot.Equals(t, []corev1.Capability{"ALL"}, securityContext.Capabilities.Drop)
 				})
 			}
+		},
+		"WaitForNetworkPolicy": func(t *testing.T, pod *corev1.Pod) {
+			autopilot.Equals(t, ContainerNameNetworkPolicy, pod.Spec.InitContainers[1].Name)
+			autopilot.Equals(t, []string{"/opslevel-runner", WaitForNetworkPolicyCommand}, pod.Spec.InitContainers[1].Command)
+			autopilot.Equals(t, "test-helper:1.2.3", pod.Spec.InitContainers[1].Image)
 		},
 		"NodeSelector": func(t *testing.T, pod *corev1.Pod) {
 			autopilot.Equals(t, "true", pod.Spec.NodeSelector["katacontainers.io/kata-runtime"])

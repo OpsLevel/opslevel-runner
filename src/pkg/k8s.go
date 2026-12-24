@@ -31,8 +31,11 @@ import (
 
 const (
 	ContainerNameHelper = "helper"
-	ContainerNameInit   = "init"
-	ContainerNameJob    = "job"
+	// ContainerNameNetworkPolicy is the init container that waits for the pod's
+	// NetworkPolicy to be enforced.
+	ContainerNameNetworkPolicy = "network-policy"
+	ContainerNameInit          = "init"
+	ContainerNameJob           = "job"
 )
 
 var (
@@ -236,6 +239,18 @@ func (s *JobRunner) getPodObject(identifier string, labels map[string]string, jo
 				},
 			},
 		},
+	}
+
+	// Must stay ahead of every container that runs the job's own commands.
+	if s.podConfig.WaitForNetworkPolicy {
+		initContainers = append(initContainers, corev1.Container{
+			Name:            ContainerNameNetworkPolicy,
+			Image:           s.podConfig.helperImage(),
+			ImagePullPolicy: s.podConfig.PullPolicy,
+			Resources:       s.podConfig.Resources,
+			SecurityContext: containerSecurityContext.DeepCopy(),
+			Command:         []string{"/opslevel-runner", WaitForNetworkPolicyCommand},
+		})
 	}
 
 	if len(job.InitCommands) > 0 {
