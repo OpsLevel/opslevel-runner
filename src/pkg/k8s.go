@@ -580,6 +580,11 @@ func (s *JobRunner) isPodInDesiredState(podConfig *corev1.Pod) wait.ConditionWit
 		case corev1.PodRunning:
 			return true, nil
 		case corev1.PodFailed, corev1.PodSucceeded:
+			for _, status := range pod.Status.InitContainerStatuses {
+				if terminated := status.State.Terminated; terminated != nil && terminated.ExitCode != 0 {
+					return false, fmt.Errorf("init container %q exited with code %d", status.Name, terminated.ExitCode)
+				}
+			}
 			return false, fmt.Errorf("pod ran to completion")
 		}
 		return false, nil

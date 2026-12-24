@@ -70,11 +70,10 @@ func fullyPopulatedPodConfig() *K8SPodConfig {
 	runAsUser := int64(1234)
 	allowPrivilegeEscalation := false
 	return &K8SPodConfig{
-		WaitForNetworkPolicy: true,
-		Namespace:            "test-namespace",
-		Lifetime:             4242,
-		Shell:                "/bin/bash",
-		WorkingDir:           "/test-workdir",
+		Namespace:  "test-namespace",
+		Lifetime:   4242,
+		Shell:      "/bin/bash",
+		WorkingDir: "/test-workdir",
 		Annotations: map[string]string{
 			"test.opslevel.com/annotation": "yes",
 		},
@@ -108,6 +107,7 @@ func fullyPopulatedPodConfig() *K8SPodConfig {
 		ActiveDeadlineSeconds:        1200,
 		AutomountServiceAccountToken: boolPtr(false),
 		Labels:                       map[string]string{"platform.opslevel.com/sandbox": "true"},
+		WaitForNetworkPolicy:         true,
 	}
 }
 

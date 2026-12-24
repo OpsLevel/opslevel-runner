@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"time"
 )
 
@@ -24,10 +25,11 @@ type dialFunc func(ctx context.Context, network, address string) (net.Conn, erro
 // all of a pod's traffic until they have programmed its policies.
 //
 // Any other result, including a refused connection, means packets are still
-// getting through. It returns an error if ctx ends first.
-func WaitForNetworkPolicy(ctx context.Context, address string) error {
+// getting through. It returns an error if ctx ends first. The address is an IP
+// so that a slow DNS lookup can't pass for a blocked connection.
+func WaitForNetworkPolicy(ctx context.Context, address netip.AddrPort) error {
 	dialer := &net.Dialer{Timeout: networkPolicyDialTimeout}
-	return waitForNetworkPolicy(ctx, address, dialer.DialContext, networkPolicyDialTimeout)
+	return waitForNetworkPolicy(ctx, address.String(), dialer.DialContext, networkPolicyDialTimeout)
 }
 
 func waitForNetworkPolicy(ctx context.Context, address string, dial dialFunc, interval time.Duration) error {

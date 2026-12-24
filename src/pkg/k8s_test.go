@@ -2,6 +2,9 @@ package pkg
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/opslevel/opslevel-go/v2026"
@@ -9,6 +12,9 @@ import (
 	"github.com/rs/zerolog"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 )
 
 func TestCreateLabelSelector(t *testing.T) {
@@ -475,4 +481,33 @@ func TestGetPodObject_WaitForNetworkPolicy(t *testing.T) {
 			autopilot.Equals(t, tc.expected, names)
 		})
 	}
+}
+
+func TestIsPodInDesiredState_FailedInitContainer(t *testing.T) {
+	// Arrange
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "job", Namespace: "test"},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodFailed,
+			InitContainerStatuses: []corev1.ContainerStatus{
+				{Name: ContainerNameHelper, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{}}},
+				{Name: ContainerNameNetworkPolicy, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}}},
+			},
+		},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(pod)
+	}))
+	defer server.Close()
+	clientset, err := kubernetes.NewForConfig(&rest.Config{Host: server.URL})
+	autopilot.Ok(t, err)
+	runner := &JobRunner{logger: zerolog.Nop(), clientset: clientset}
+
+	// Act
+	ready, err := runner.isPodInDesiredState(pod)(context.Background())
+
+	// Assert
+	autopilot.Equals(t, false, ready)
+	autopilot.Equals(t, `init container "network-policy" exited with code 1`, err.Error())
 }

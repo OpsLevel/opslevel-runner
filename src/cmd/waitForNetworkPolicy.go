@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"time"
 
@@ -24,7 +26,10 @@ var waitForNetworkPolicyCmd = &cobra.Command{
 		ctx, cancel := context.WithTimeout(context.Background(), waitForNetworkPolicyTimeout)
 		defer cancel()
 
-		address := net.JoinHostPort(os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT"))
+		address, err := netip.ParseAddrPort(net.JoinHostPort(os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")))
+		if err != nil {
+			cobra.CheckErr(fmt.Errorf("could not read the Kubernetes API address from the environment: %w", err))
+		}
 		start := time.Now()
 		cobra.CheckErr(pkg.WaitForNetworkPolicy(ctx, address))
 		log.Info().Msgf("Network policy enforced after %s", time.Since(start).Round(time.Millisecond))
