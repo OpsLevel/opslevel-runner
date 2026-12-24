@@ -3,9 +3,11 @@ package pkg
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/opslevel/opslevel-go/v2026"
 	"github.com/rocktavious/autopilot/v2023"
@@ -479,6 +481,27 @@ func TestGetPodObject_WaitForNetworkPolicy(t *testing.T) {
 				names = append(names, container.Name)
 			}
 			autopilot.Equals(t, tc.expected, names)
+		})
+	}
+}
+
+func TestPodNotReadyMessage(t *testing.T) {
+	cases := map[string]struct {
+		err      error
+		expected string
+	}{
+		"timed out": {
+			err:      context.DeadlineExceeded,
+			expected: "pod was not ready in 13m20s REASON: context deadline exceeded",
+		},
+		"init container failed": {
+			err:      fmt.Errorf("polling: %w", &InitContainerFailedError{Name: ContainerNameNetworkPolicy, ExitCode: 1}),
+			expected: `pod failed before the job started REASON: init container "network-policy" exited with code 1`,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			autopilot.Equals(t, tc.expected, podNotReadyMessage(800*time.Second, tc.err))
 		})
 	}
 }
