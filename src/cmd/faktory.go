@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"time"
 
 	worker "github.com/contribsys/faktory_worker_go"
@@ -112,22 +111,6 @@ func extractCustomExtraVars(helper worker.Helper, job *opslevel.RunnerJob) error
 		job.Variables = append(job.Variables, opslevel.RunnerJobVariable{
 			Key:       "FAKTORY_BATCH_ID",
 			Value:     batch,
-			Sensitive: false,
-		})
-	}
-	faktoryProvider, faktoryProviderPresent := os.LookupEnv("FAKTORY_PROVIDER")
-	if faktoryProviderPresent {
-		job.Variables = append(job.Variables, opslevel.RunnerJobVariable{
-			Key:       "FAKTORY_PROVIDER",
-			Value:     faktoryProvider,
-			Sensitive: false,
-		})
-	}
-	faktoryUrl, faktoryUrlPresent := os.LookupEnv("FAKTORY_URL")
-	if faktoryUrlPresent {
-		job.Variables = append(job.Variables, opslevel.RunnerJobVariable{
-			Key:       "FAKTORY_URL",
-			Value:     faktoryUrl,
 			Sensitive: false,
 		})
 	}
